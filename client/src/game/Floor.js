@@ -21,15 +21,27 @@ export class Floor {
     this.scene = scene;
     this.meshes = [];   // indexed by tile id
     this.falling = [];  // { mesh, vy, id }
+    this._sharedGeo = null;
   }
 
   build(tiles) {
-    // Remove old meshes
-    for (const m of this.meshes) { if (m) this.scene.remove(m); }
+    // Dispose shared geometry from previous round
+    if (this._sharedGeo) { this._sharedGeo.dispose(); this._sharedGeo = null; }
+    // Dispose materials and remove active meshes
+    for (const m of this.meshes) {
+      if (m) { m.material.dispose(); this.scene.remove(m); }
+    }
+    // Dispose falling tiles (they own cloned geometries)
+    for (const f of this.falling) {
+      f.mesh.geometry.dispose();
+      f.mesh.material.dispose();
+      this.scene.remove(f.mesh);
+    }
     this.meshes = [];
     this.falling = [];
 
     const geo = new THREE.BoxGeometry(TILE_SIZE - GAP, TILE_H, TILE_SIZE - GAP);
+    this._sharedGeo = geo;
 
     for (let i = 0; i < GRID * GRID; i++) {
       const tile = tiles[i];
@@ -43,7 +55,7 @@ export class Floor {
       mesh.position.set(x, 0, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.userData = { id: i, col, row, rock: tile.rock };
+      mesh.userData = { id: i, col, row, rock: tile.rock, baseX: x, baseZ: z };
       this.scene.add(mesh);
       this.meshes[i] = mesh;
     }
@@ -63,7 +75,8 @@ export class Floor {
   fallTile(id) {
     const mesh = this.meshes[id];
     if (!mesh) return;
-    // Save base pos and start falling
+    // Clone geometry so this tile owns it independently (shared geo stays intact)
+    mesh.geometry = mesh.geometry.clone();
     mesh.userData.vy = 0;
     this.falling.push({ mesh, id });
     this.meshes[id] = null; // Remove from active grid
@@ -76,8 +89,10 @@ export class Floor {
       f.mesh.position.y += f.mesh.userData.vy * delta;
       f.mesh.rotation.x += 0.8 * delta;
       f.mesh.rotation.z += 0.5 * delta;
-      // Remove when far below lava
+      // Remove and dispose when far below lava
       if (f.mesh.position.y < -30) {
+        f.mesh.geometry.dispose();
+        f.mesh.material.dispose();
         this.scene.remove(f.mesh);
         this.falling.splice(i, 1);
       }

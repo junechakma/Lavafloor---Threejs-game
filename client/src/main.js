@@ -10,48 +10,18 @@ import { Particles } from './game/Particles.js';
 import { PortalSystem } from './game/Portal.js';
 import { SocketClient } from './net/SocketClient.js';
 import { MSG } from './net/Protocol.js';
+import { followTarget } from './game/Camera.js';
+
+import { StartScreen } from './ui/StartScreen.js';
+import { HUD } from './ui/HUD.js';
+import { WinScreen } from './ui/WinScreen.js';
+import { AudioManager } from './utils/AudioManager.js';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'ws://localhost:3001';
 
-const COLORS = [
-  '#E24B4A', '#378ADD', '#639922', '#7F77DD',
-  '#D4537E', '#1D9E75', '#EF9F27', '#E8E4DC',
-];
-
 // ── UI refs ───────────────────────────────────────────────────────────────────
-const startScreen   = document.getElementById('start-screen');
-const hud           = document.getElementById('hud');
-const overlay       = document.getElementById('overlay');
-const overlayTitle  = document.getElementById('overlay-title');
-const overlaySub    = document.getElementById('overlay-sub');
-const deathBanner   = document.getElementById('death-banner');
-const hudPlayers    = document.getElementById('hud-players');
-const hudPing       = document.getElementById('hud-ping');
-const phaseText     = document.getElementById('phase-text');
-const countdownText = document.getElementById('countdown-text');
-const playBtn       = document.getElementById('play-btn');
-const nameInput     = document.getElementById('name-input');
-const colorRow      = document.getElementById('color-row');
-
-// ── Color picker ──────────────────────────────────────────────────────────────
-let selectedColor = COLORS[0];
-COLORS.forEach((c) => {
-  const btn = document.createElement('button');
-  btn.className = 'color-btn' + (c === selectedColor ? ' selected' : '');
-  btn.style.background = c;
-  btn.onclick = () => {
-    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('selected'));
-    btn.classList.add('selected');
-    selectedColor = c;
-  };
-  colorRow.appendChild(btn);
-});
-
-// Auto-fill name from portal params
-const urlParams = new URLSearchParams(window.location.search);
-const portalName = urlParams.get('username');
-if (portalName) nameInput.value = portalName;
+let startScreen, hud, winScreen;
 
 // ── Game state ────────────────────────────────────────────────────────────────
 let scene, camera, renderer, lavaLight;
@@ -61,7 +31,14 @@ let myId = null;
 let remotePlayers = new Map();
 let gamePhase = 'waiting';
 let clock = new THREE.Clock();
-let gameStarted = false;
+const audio = new AudioManager();
+
+// ── Init UI ───────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  hud = new HUD();
+  winScreen = new WinScreen();
+  startScreen = new StartScreen((name, selectedColor) => startGame(name, selectedColor));
+});
 
 // ── Input ─────────────────────────────────────────────────────────────────────
 const keys = {};
@@ -122,19 +99,12 @@ joystickZone.addEventListener('touchend', () => {
 
 jumpBtn.addEventListener('touchstart', (e) => { input.jump = true; e.preventDefault(); }, { passive: false });
 
-// ── Play button ───────────────────────────────────────────────────────────────
-playBtn.addEventListener('click', startGame);
-nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') startGame(); });
+async function startGame(name, selectedColor) {
+  hud.show();
 
-// Auto-join if coming from portal
-if (urlParams.get('portal')) {
-  setTimeout(startGame, 300);
-}
-
-async function startGame() {
-  const name = nameInput.value.trim() || 'Player';
-  startScreen.style.display = 'none';
-  hud.classList.add('visible');
+  // Unlock AudioContext on first user gesture and preload sounds
+  audio.init();
+  ['jump', 'crack', 'tile_fall', 'death', 'win'].forEach(s => audio.load(s));
 
   // Init ThreeJS
   const s = createScene();
@@ -147,22 +117,21 @@ async function startGame() {
 
   // Connect to server
   socket = new SocketClient(SERVER_URL);
-  setupSocketHandlers(name);
+  setupSocketHandlers(name, selectedColor);
 
   try {
     await socket.connect();
     socket.send({ type: MSG.C_JOIN, name, color: selectedColor });
   } catch (err) {
-    phaseText.textContent = 'Connection failed. Is the server running?';
+    hud.setPhase('Connection failed. Is the server running?');
+    return;
   }
 
-  // Start render loop
-  gameStarted = true;
   animate();
 }
 
 // ── Socket handlers ───────────────────────────────────────────────────────────
-function setupSocketHandlers(name) {
+function setupSocketHandlers(name, selectedColor) {
   socket.on(MSG.S_JOINED, (data) => {
     myId = data.playerId;
     floor.build(data.tiles);
@@ -177,21 +146,21 @@ function setupSocketHandlers(name) {
   socket.on(MSG.S_WAITING, (data) => {
     gamePhase = 'waiting';
     if (data.countdown !== undefined) {
-      phaseText.textContent = '';
-      countdownText.textContent = data.countdown;
+      winScreen.hide();
+      hud.setPhase('');
+      hud.setCountdown(data.countdown);
     } else {
-      countdownText.textContent = '';
-      phaseText.textContent = `Waiting for players… ${data.count}/${Math.max(data.count, data.needed)}`;
+      hud.clearCenter();
+      winScreen.showWaiting(data.count, data.needed);
     }
   });
 
   socket.on(MSG.S_GAME_START, (data) => {
     gamePhase = 'playing';
-    countdownText.textContent = '';
-    phaseText.textContent = '';
+    hud.clearCenter();
     floor.build(data.tiles);
     lava.setTargetY(-12);
-    hideOverlay();
+    winScreen.hide();
     // Restore player if they were dead
     if (localPlayer) localPlayer.alive = true;
   });
@@ -201,36 +170,48 @@ function setupSocketHandlers(name) {
     lava.setTargetY(data.lavaY);
     lavaLight.position.y = data.lavaY + 1;
 
+    const activeIds = new Set();
     let aliveCount = 0;
     for (const p of data.players) {
       if (p.alive) aliveCount++;
       if (p.id === myId) continue; // skip self
+      activeIds.add(p.id);
 
       if (!remotePlayers.has(p.id)) {
         const rp = new RemotePlayer(scene, p.id, p.name, p.color);
         remotePlayers.set(p.id, rp);
       }
       const rp = remotePlayers.get(p.id);
-      if (p.alive) {
-        rp.setTarget(p.x, p.y, p.z);
+      if (p.alive) rp.setTarget(p.x, p.y, p.z);
+    }
+
+    // Remove players who left the room
+    for (const [id, rp] of remotePlayers) {
+      if (!activeIds.has(id)) {
+        rp.remove(scene);
+        remotePlayers.delete(id);
       }
     }
-    hudPlayers.textContent = `Players alive: ${aliveCount}`;
-    hudPing.textContent = `Ping: ${socket.latency}ms`;
+
+    hud.setPlayers(aliveCount);
+    hud.setPing(socket.latency);
   });
 
   socket.on(MSG.S_TILE_CRACK, (data) => {
     floor.crackTile(data.id, data.health);
+    audio.play('crack', 0.4);
   });
 
   socket.on(MSG.S_TILE_FALL, (data) => {
     floor.fallTile(data.id);
+    audio.play('tile_fall', 0.6);
   });
 
   socket.on(MSG.S_PLAYER_DIED, (data) => {
+    audio.play('death', 0.8);
     if (data.playerId === myId) {
       if (localPlayer) localPlayer.alive = false;
-      showDeathBanner();
+      winScreen.showDeathBanner();
     } else {
       const rp = remotePlayers.get(data.playerId);
       if (rp) {
@@ -243,15 +224,12 @@ function setupSocketHandlers(name) {
 
   socket.on(MSG.S_GAME_WIN, (data) => {
     gamePhase = 'finished';
-    if (data.winnerId === myId) {
-      showOverlay('YOU WIN! 🏆', 'Next round starting soon…', '#F2A623');
-    } else {
-      showOverlay(`${data.winnerName} wins!`, 'Next round starting soon…', '#9C9890');
-    }
+    audio.play('win', 1);
+    winScreen.showWin(data.winnerName, data.winnerId === myId);
   });
 
   socket.on('_close', () => {
-    phaseText.textContent = 'Disconnected. Refresh to reconnect.';
+    hud.setPhase('Disconnected. Refresh to reconnect.');
   });
 }
 
@@ -268,7 +246,9 @@ function animate() {
 
   // Update local player
   if (localPlayer && gamePhase === 'playing') {
-    localPlayer.update(delta, input, floor, lava.y);
+    const aboutToJump = input.jump && localPlayer.onGround;
+    localPlayer.update(delta, input, floor, lava.y, camera);
+    if (aboutToJump) audio.play('jump', 0.5);
 
     // Send position to server ~20 times/s
     sendInputTimer += delta;
@@ -282,16 +262,11 @@ function animate() {
         seq: localPlayer.seq,
       });
     }
-
-    // Check local death (lava contact)
-    if (localPlayer.alive === false) {
-      // Server will confirm via S_PLAYER_DIED
-    }
   }
 
   // Update remote players
   for (const rp of remotePlayers.values()) {
-    rp.update(delta);
+    rp.update(delta, camera);
   }
 
   // Update systems
@@ -304,11 +279,7 @@ function animate() {
   portalSystem.update(time, playerPos);
 
   // Follow local player with camera
-  if (localPlayer) {
-    const p = localPlayer.position;
-    camera.position.set(p.x + 40, p.y + 40, p.z + 40);
-    camera.lookAt(p.x, p.y, p.z);
-  }
+  if (localPlayer) followTarget(camera, localPlayer.position);
 
   renderer.render(scene, camera);
 }
@@ -316,24 +287,8 @@ function animate() {
 // ── UI helpers ────────────────────────────────────────────────────────────────
 function updatePhaseUI(phase) {
   if (phase === 'waiting') {
-    phaseText.textContent = 'Waiting for players…';
+    hud.setPhase('Waiting for players…');
   } else if (phase === 'playing') {
-    phaseText.textContent = '';
+    hud.setPhase('');
   }
-}
-
-function showOverlay(title, sub, color) {
-  overlayTitle.textContent = title;
-  overlayTitle.style.color = color || '#F5F3EF';
-  overlaySub.textContent = sub;
-  overlay.classList.add('visible');
-}
-
-function hideOverlay() {
-  overlay.classList.remove('visible');
-}
-
-function showDeathBanner() {
-  deathBanner.classList.add('show');
-  setTimeout(() => deathBanner.classList.remove('show'), 3000);
 }

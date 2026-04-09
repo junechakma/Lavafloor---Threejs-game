@@ -1,6 +1,7 @@
 // Scene.js — ThreeJS scene, camera, renderer, lighting
 
 import * as THREE from 'three';
+import { buildCamera, handleResize } from './Camera.js';
 
 export function createScene() {
   // Renderer
@@ -19,15 +20,7 @@ export function createScene() {
   scene.fog = new THREE.FogExp2(0x1A1614, 0.018);
 
   // Isometric camera
-  const aspect = window.innerWidth / window.innerHeight;
-  const frustum = 28;
-  const camera = new THREE.OrthographicCamera(
-    -frustum * aspect, frustum * aspect,
-    frustum, -frustum,
-    0.1, 500
-  );
-  camera.position.set(40, 40, 40);
-  camera.lookAt(0, 0, 0);
+  const camera = buildCamera(window.innerWidth / window.innerHeight);
 
   // Lighting
   const ambient = new THREE.AmbientLight(0x3D2820, 0.5);
@@ -55,10 +48,7 @@ export function createScene() {
 
   // Resize handler
   window.addEventListener('resize', () => {
-    const a = window.innerWidth / window.innerHeight;
-    camera.left   = -frustum * a;
-    camera.right  =  frustum * a;
-    camera.updateProjectionMatrix();
+    handleResize(camera);
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 

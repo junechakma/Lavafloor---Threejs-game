@@ -54,7 +54,7 @@ export class LocalPlayer {
     scene.add(this.mesh);
   }
 
-  update(delta, input, floor, lavaY) {
+  update(delta, input, floor, lavaY, camera) {
     if (!this.alive) return;
 
     // Horizontal movement — isometric: WASD maps to diagonal world dirs
@@ -100,7 +100,7 @@ export class LocalPlayer {
     }
 
     // Keep label facing camera (billboard)
-    this.label.rotation.y = -this.mesh.rotation.y;
+    if (camera) this.label.quaternion.copy(camera.quaternion);
 
     this.seq++;
   }
