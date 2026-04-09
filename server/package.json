@@ -1,0 +1,13 @@
+{
+  "name": "hot-floor-server",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "dependencies": {
+    "uuid": "^9.0.0",
+    "ws": "^8.0.0"
+  }
+}
