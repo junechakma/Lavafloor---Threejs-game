@@ -48,9 +48,9 @@ export class GameRoom {
 
   // ── Public API ──────────────────────────────────────────────────────────────
 
-  addPlayer(ws, name, color) {
+  addPlayer(ws, name, character) {
     const id = uuid();
-    const player = new ServerPlayer(id, name, color);
+    const player = new ServerPlayer(id, name, character);
     this.players.set(id, player);
     this.sockets.set(id, ws);
 
@@ -252,7 +252,7 @@ export class GameRoom {
 
   _broadcastState() {
     const players = [...this.players.values()].map(p => ({
-      id: p.id, name: p.name, color: p.color,
+      id: p.id, name: p.name, character: p.character,
       x: p.x, y: p.y, z: p.z, alive: p.alive,
     }));
     this._broadcastAll({ type: MSG.S_ROOM_STATE, players, lavaY: this.lavaY });

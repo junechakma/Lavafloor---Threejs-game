@@ -2,39 +2,35 @@
 
 import * as THREE from 'three';
 import { PositionBuffer } from '../utils/Interpolation.js';
+import { buildCharacterModel } from './CharacterModel.js';
 
-const PLAYER_H = 0.9;
-const PLAYER_R = 0.3;
+const PLAYER_H  = 0.9;
 const LERP_SPEED = 12;
 
 export class RemotePlayer {
-  constructor(scene, id, name, color) {
-    this.id = id;
+  constructor(scene, id, name, characterId) {
+    this.id    = id;
     this.alive = true;
 
+    // ── Character model ───────────────────────────────────────
+    const { group: charGroup, labelY, color, tick } = buildCharacterModel(characterId);
+    this._charTick = tick;
+
     const group = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color });
+    group.add(charGroup);
 
-    const bodyGeo = new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H * 0.6, 12);
-    group.add(new THREE.Mesh(bodyGeo, mat));
-
-    const headGeo = new THREE.SphereGeometry(PLAYER_R * 1.1, 12, 8);
-    const head = new THREE.Mesh(headGeo, mat);
-    head.position.y = PLAYER_H * 0.45;
-    group.add(head);
-
-    // Name label
-    const canvas = document.createElement('canvas');
-    canvas.width = 256; canvas.height = 48;
-    const ctx = canvas.getContext('2d');
+    // ── Name label ────────────────────────────────────────────
+    const canvas  = document.createElement('canvas');
+    canvas.width  = 256; canvas.height = 48;
+    const ctx     = canvas.getContext('2d');
     ctx.fillStyle = color;
-    ctx.font = 'bold 28px Arial';
+    ctx.font      = 'bold 26px Arial';
     ctx.textAlign = 'center';
     ctx.fillText(name.slice(0, 12), 128, 34);
-    const tex = new THREE.CanvasTexture(canvas);
+    const tex      = new THREE.CanvasTexture(canvas);
     const labelMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.4), labelMat);
-    label.position.y = PLAYER_H * 0.9 + 0.3;
+    const label    = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.4), labelMat);
+    label.position.y = labelY;
     group.add(label);
     this.label = label;
 
@@ -42,19 +38,15 @@ export class RemotePlayer {
     group.position.set(0, 1.5, 0);
     scene.add(group);
 
-    // Buffer-based position interpolation with jitter compensation
-    this._posBuffer = new PositionBuffer(100, 8);
+    this._posBuffer  = new PositionBuffer(100, 8);
     this._posBuffer.push(0, 1.5, 0);
 
-    // Sinking death animation state (driven by render loop, not setInterval)
-    this._sinking = false;
-    this._sinkVy = 0;
+    this._sinking  = false;
+    this._sinkVy   = 0;
     this._sinkScene = null;
   }
 
-  setTarget(x, y, z) {
-    this._posBuffer.push(x, y, z);
-  }
+  setTarget(x, y, z) { this._posBuffer.push(x, y, z); }
 
   update(delta, camera) {
     if (this._sinking) {
@@ -71,6 +63,7 @@ export class RemotePlayer {
 
     if (!this.alive) return;
 
+    // Interpolate position
     const pos = this._posBuffer.sample();
     if (pos) {
       const p = this.mesh.position;
@@ -80,17 +73,18 @@ export class RemotePlayer {
       p.z += (pos.z - p.z) * t;
     }
 
+    // Animate character model
+    this._charTick(Date.now() * 0.001);
+
     if (camera) this.label.quaternion.copy(camera.quaternion);
   }
 
   die(scene) {
-    this.alive = false;
-    this._sinking = true;
-    this._sinkVy = 0;
+    this.alive      = false;
+    this._sinking   = true;
+    this._sinkVy    = 0;
     this._sinkScene = scene;
   }
 
-  remove(scene) {
-    scene.remove(this.mesh);
-  }
+  remove(scene) { scene.remove(this.mesh); }
 }

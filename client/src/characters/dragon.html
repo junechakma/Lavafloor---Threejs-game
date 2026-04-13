@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dragon and Friends</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@800&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        #world {
+            background: #87CEEB;
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #instructions {
+            position: absolute;
+            width: 100%;
+            top: 50%;
+            margin-top: 120px;
+            font-family: "Open Sans", sans-serif;
+            color: #fdde8c;
+            font-size: 0.8em;
+            text-transform: uppercase;
+            text-align: center;
+            line-height: 1.5;
+            user-select: none;
+            pointer-events: none;
+        }
+        .lightInstructions { color: #f89a78; font-size: 0.9em; }
+
+        #credits {
+            position: absolute;
+            width: 100%;
+            bottom: 0;
+            margin-bottom: 20px;
+            font-family: "Open Sans", sans-serif;
+            color: #f7575f;
+            font-size: 0.6em;
+            text-transform: uppercase;
+            text-align: center;
+            pointer-events: none;
+        }
+        #credits a { color: #f89a78; }
+
+        #power {
+            position: absolute;
+            width: 100%;
+            top: 50%;
+            margin-top: -240px;
+            font-family: "Open Sans", sans-serif;
+            color: #481f26;
+            font-size: 4em;
+            text-transform: uppercase;
+            text-align: center;
+            line-height: 1.5;
+            user-select: none;
+            pointer-events: none;
+        }
+
+        /* Subtle hint labels under each animal */
+        #hint {
+            position: absolute;
+            top: 24px;
+            width: 100%;
+            text-align: center;
+            font-family: "Open Sans", sans-serif;
+            color: rgba(255,255,255,0.7);
+            font-size: 0.65em;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="world"></div>
+    <div id="hint">Click any animal to see their reaction · Click anywhere else for dragon fire</div>
+
+    <div id="instructions">
+        Happy Birthday BB Ganoush Cutie<br />
+        <span class="lightInstructions">- I love you to the moon -</span>
+    </div>
+
+    <div id="credits">
+        <p>I love you | I love you | I love you | I love you | I love you | I love you</p>
+    </div>
+
+    <div id="power">&lt;3</div>
+
+    <!-- GSAP 2 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/2.1.3/TweenMax.min.js"></script>
+
+    <!-- Three.js r160 -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three":          "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/":  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE               from 'three';
+        import { OrbitControls }        from 'three/addons/controls/OrbitControls.js';
+        import { Dragon }               from './Dragon.js';
+        import { Rabbit }               from './Rabbit.js';
+        import { Panda }                from './Panda.js';
+        import { Lion }                 from './Lion.js';
+        import { Giraffe }              from './Giraffe.js';
+        import { Fox }                  from './Fox.js';
+        import { Elephant }             from './Elephant.js';
+        import { Penguin }              from './Penguin.js';
+        import { Pig }                  from './Pig.js';
+
+        // ── Scene globals ────────────────────────────────────────────
+        let scene, camera, controls, renderer, container;
+        let shadowLight, backLight, hemiLight;
+        let HEIGHT, WIDTH;
+
+        // ── Game objects ─────────────────────────────────────────────
+        let dragon, rabbit, panda, lion, giraffe, fox, elephant, penguin, pig;
+        let otherAnimals = [];
+
+        // ── Dragon sneeze state ──────────────────────────────────────
+        let sneezingRate = 0;
+        const maxSneezingRate = 8;
+        const sneezeDelay     = 500;
+        let awaitingSmokeParticles = [];
+        let timeSmoke = 0;
+        let timeFire  = 0;
+        let fireRate  = 0;
+        let sneezeTimeout;
+
+        // ── Raycaster ────────────────────────────────────────────────
+        const raycaster    = new THREE.Raycaster();
+        let clickableMeshes = [];
+
+        // ── Init ─────────────────────────────────────────────────────
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x652e37, 400, 950);
+
+            HEIGHT = window.innerHeight;
+            WIDTH  = window.innerWidth;
+
+            camera = new THREE.PerspectiveCamera(60, WIDTH / HEIGHT, 1, 2000);
+            camera.position.set(-450, 250, 450);
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(WIDTH, HEIGHT);
+            renderer.shadowMap.enabled = true;
+
+            container = document.getElementById('world');
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.maxPolarAngle = Math.PI / 2;
+            controls.enablePan    = false;
+            controls.enableZoom   = true;
+
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('pointerup', onPointerUp);
+        }
+
+        function onWindowResize() {
+            HEIGHT = window.innerHeight;
+            WIDTH  = window.innerWidth;
+            renderer.setSize(WIDTH, HEIGHT);
+            camera.aspect = WIDTH / HEIGHT;
+            camera.updateProjectionMatrix();
+        }
+
+        // ── Click / tap handling ─────────────────────────────────────
+        let pointerDownPos = { x: 0, y: 0 };
+        renderer && renderer.domElement.addEventListener('pointerdown', e => {
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+        });
+
+        function onPointerUp(e) {
+            // Ignore drag (OrbitControls rotates on drag)
+            const dx = Math.abs(e.clientX - pointerDownPos.x);
+            const dy = Math.abs(e.clientY - pointerDownPos.y);
+            if (dx > 6 || dy > 6) return;
+
+            const mouse = new THREE.Vector2(
+                (e.clientX / WIDTH) * 2 - 1,
+                -(e.clientY / HEIGHT) * 2 + 1
+            );
+            raycaster.setFromCamera(mouse, camera);
+            const hits = raycaster.intersectObjects(clickableMeshes, false);
+
+            if (hits.length > 0) {
+                const animal = hits[0].object.userData.animal;
+                if (animal && animal !== dragon && !animal.isReacting) {
+                    animal.react();
+                    return;
+                }
+            }
+            // Default: dragon sneeze
+            triggerDragonSneeze();
+        }
+
+        function triggerDragonSneeze() {
+            if (sneezeTimeout) clearTimeout(sneezeTimeout);
+            sneezingRate += (maxSneezingRate - sneezingRate) / 10;
+            dragon.prepareToSneeze(sneezingRate);
+            sneezeTimeout = setTimeout(execSneeze, sneezeDelay);
+            dragon.isSneezing = true;
+        }
+
+        function execSneeze() {
+            dragon.sneeze(sneezingRate, maxSneezingRate, (s) => {
+                timeSmoke = Math.round(s * 5);
+                fireRate  = s;
+            });
+            timeFire      = Math.round(sneezingRate * 10);
+            sneezingRate  = 0;
+        }
+
+        // ── Lights ───────────────────────────────────────────────────
+        function createLights() {
+            hemiLight = new THREE.HemisphereLight(0xffffff, 0xb3858c, 0.8);
+            shadowLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            shadowLight.position.set(-100, 100, 50);
+            shadowLight.castShadow = true;
+            backLight = new THREE.DirectionalLight(0xffffff, 0.4);
+            backLight.position.set(200, 100, 100);
+            backLight.castShadow = true;
+            scene.add(hemiLight, shadowLight, backLight);
+        }
+
+        // ── Floor ────────────────────────────────────────────────────
+        function createFloor() {
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(2000, 2000),
+                new THREE.MeshBasicMaterial({ color: 0x652e37 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -36;
+            floor.receiveShadow = true;
+            scene.add(floor);
+        }
+
+        // ── Populate ─────────────────────────────────────────────────
+        function createDragon() {
+            dragon = new Dragon();
+            scene.add(dragon.threegroup);
+        }
+
+        function createAnimals() {
+            // Wave 1 — close ring
+            rabbit = new Rabbit();
+            rabbit.threegroup.position.set(-140, -22, 60);
+            rabbit.threegroup.rotation.y = Math.PI / 4;
+
+            panda = new Panda();
+            panda.threegroup.position.set(-130, -10, -60);
+            panda.threegroup.rotation.y = Math.PI / 3;
+
+            lion = new Lion();
+            lion.threegroup.position.set(130, -10, -60);
+            lion.threegroup.rotation.y = -Math.PI / 3;
+
+            giraffe = new Giraffe();
+            giraffe.threegroup.position.set(120, -5, 60);
+            giraffe.threegroup.rotation.y = -Math.PI / 4;
+
+            // Wave 2 — outer ring
+            fox = new Fox();
+            fox.threegroup.position.set(-80, -18, 140);
+            fox.threegroup.rotation.y = Math.PI / 1.2;
+
+            pig = new Pig();
+            pig.threegroup.position.set(80, -20, 140);
+            pig.threegroup.rotation.y = -Math.PI / 1.2;
+
+            elephant = new Elephant();
+            elephant.threegroup.position.set(70, -10, -160);
+            elephant.threegroup.rotation.y = -Math.PI / 4;
+
+            penguin = new Penguin();
+            penguin.threegroup.position.set(-70, -15, -160);
+            penguin.threegroup.rotation.y = Math.PI / 4;
+
+            otherAnimals = [rabbit, panda, lion, giraffe, fox, pig, elephant, penguin];
+            otherAnimals.forEach(a => scene.add(a.threegroup));
+        }
+
+        // ── Build raycaster target list ───────────────────────────────
+        function buildClickTargets() {
+            const all = [...otherAnimals, dragon];
+            all.forEach(animal => {
+                animal.threegroup.traverse(obj => {
+                    if (obj.isMesh) {
+                        obj.userData.animal = animal.threegroup.userData.animal;
+                        clickableMeshes.push(obj);
+                    }
+                });
+            });
+        }
+
+        // ── Smoke / fire particles ────────────────────────────────────
+        function makeCubeGeom(mat, s) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat);
+            return m;
+        }
+
+        class SmokeParticle {
+            constructor() {
+                this.color = { r: 0, g: 0, b: 0 };
+                this.mat   = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.5, flatShading: true });
+                this.mesh  = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), this.mat);
+                awaitingSmokeParticles.push(this);
+            }
+            initialize() {
+                this.mesh.rotation.set(0, 0, 0);
+                this.mesh.position.set(0, 0, 0);
+                this.mesh.scale.set(1, 1, 1);
+                this.mat.opacity = 0.5;
+                awaitingSmokeParticles.push(this);
+            }
+            updateColor() {
+                this.mat.color.setRGB(this.color.r, this.color.g, this.color.b);
+            }
+            fly() {
+                const _this = this;
+                const { x, y, z } = this.mesh.position;
+                const bezier = { type: 'cubic', values: [
+                    { x, y, z },
+                    { x: x + 30 - Math.random() * 10, y: y + 20 + Math.random() * 2,  z: z + 20 },
+                    { x: x + 10 + Math.random() * 20, y: y + 40 + Math.random() * 5,  z: z - 30 },
+                    { x: x + 50 - Math.random() * 20, y: y + 70 + Math.random() * 10, z: z + 20 }
+                ]};
+                TweenMax.to(this.mesh.position, 10, { bezier, ease: Strong.easeOut });
+                TweenMax.to(this.mesh.rotation, 10, { x: Math.random() * Math.PI * 3, y: Math.random() * Math.PI * 3, ease: Strong.easeOut });
+                TweenMax.to(this.mesh.scale,    10, { x: 5 + Math.random() * 5, y: 5 + Math.random() * 5, z: 5 + Math.random() * 5, ease: Strong.easeOut });
+                TweenMax.to(this.mat,           10, { opacity: 0, ease: Strong.easeOut, onComplete() { _this.initialize(); } });
+            }
+            fire(f) {
+                const _this = this;
+                const { y, z } = this.mesh.position;
+                TweenMax.to(this.mesh.position, 1, { x: 0, y: y - 2 * f, z: Math.max(z + 15 * f, z + 40), ease: Strong.easeOut });
+                TweenMax.to(this.mesh.rotation, 1, { x: Math.random() * Math.PI * 3, y: Math.random() * Math.PI * 3, ease: Strong.easeOut });
+                const bezierScale = [
+                    { x: 1, y: 1, z: 1 },
+                    { x: f / maxSneezingRate + Math.random() * 0.3, y: f / maxSneezingRate + Math.random() * 0.3, z: (f * 2) / maxSneezingRate + Math.random() * 0.3 },
+                    { x: f / maxSneezingRate + Math.random() * 0.5, y: f / maxSneezingRate + Math.random() * 0.5, z: (f * 2) / maxSneezingRate + Math.random() * 0.5 },
+                    { x: (f * 2) / maxSneezingRate + Math.random() * 0.5, y: (f * 2) / maxSneezingRate + Math.random() * 0.5, z: (f * 4) / maxSneezingRate + Math.random() * 0.5 },
+                    { x: f * 2 + Math.random() * 5, y: f * 2 + Math.random() * 5, z: f * 2 + Math.random() * 5 }
+                ];
+                TweenMax.to(this.mesh.scale, 2, { bezier: bezierScale, ease: Strong.easeOut, onComplete() { _this.initialize(); } });
+                TweenMax.to(this.mat, 1, { opacity: 0, ease: Strong.easeOut });
+                const bezierColor = [
+                    { r: 1,    g: 0.8,  b: 0.29 },
+                    { r: 1,    g: 0.8,  b: 0.29 },
+                    { r: 1,    g: 0.8,  b: 0.29 },
+                    { r: 0.97, g: 0.13, b: 0.2  },
+                    { r: 0,    g: 0,    b: 0     }
+                ];
+                TweenMax.to(this.color, 1, { bezier: bezierColor, ease: Strong.easeOut, onUpdate: () => this.updateColor() });
+            }
+        }
+
+        function getSmokeParticle() {
+            if (!awaitingSmokeParticles.length) new SmokeParticle();
+            return awaitingSmokeParticles.pop();
+        }
+
+        // ── Render loop ───────────────────────────────────────────────
+        function loop() {
+            requestAnimationFrame(loop);
+            controls.update();
+            renderer.render(scene, camera);
+
+            const t = Date.now() * 0.001;
+
+            if (!dragon.isSneezing) dragon.update();
+            otherAnimals.forEach(a => a.update(t));
+
+            if (timeSmoke > 0) {
+                const target = Math.random() > 0.5 ? dragon.noseL : dragon.noseR;
+                const p = getSmokeParticle();
+                const pos = target.localToWorld(new THREE.Vector3(0, 0, 2));
+                p.mesh.position.copy(pos);
+                p.mat.color.setHex(0x555555);
+                p.mat.opacity = 0.2;
+                scene.add(p.mesh);
+                p.fly();
+                timeSmoke--;
+            }
+
+            if (timeFire > 0) {
+                const target = Math.random() > 0.5 ? dragon.noseL : dragon.noseR;
+                const f = getSmokeParticle();
+                const pos = target.localToWorld(new THREE.Vector3(0, 0, 2));
+                f.mesh.position.copy(pos);
+                f.color = { r: 1, g: 0.8, b: 0.29 };
+                f.mat.color.setRGB(f.color.r, f.color.g, f.color.b);
+                f.mat.opacity = 1;
+                scene.add(f.mesh);
+                f.fire(fireRate);
+                timeFire--;
+            }
+        }
+
+        // ── Boot ──────────────────────────────────────────────────────
+        init();
+        createLights();
+        createFloor();
+        createDragon();
+        createAnimals();
+        buildClickTargets();
+
+        // Wire up pointer events after renderer exists
+        renderer.domElement.addEventListener('pointerdown', e => {
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+        });
+
+        loop();
+    </script>
+</body>
+</html>

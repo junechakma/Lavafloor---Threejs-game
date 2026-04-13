@@ -13,6 +13,7 @@ import { MSG } from './net/Protocol.js';
 import { followTarget } from './game/Camera.js';
 
 import { StartScreen } from './ui/StartScreen.js';
+import { charColor } from './game/CharacterMeta.js';
 import { HUD } from './ui/HUD.js';
 import { WinScreen } from './ui/WinScreen.js';
 import { AudioManager } from './utils/AudioManager.js';
@@ -37,7 +38,7 @@ const audio = new AudioManager();
 window.addEventListener('DOMContentLoaded', () => {
   hud = new HUD();
   winScreen = new WinScreen();
-  startScreen = new StartScreen((name, selectedColor) => startGame(name, selectedColor));
+  startScreen = new StartScreen((name, selectedCharacter) => startGame(name, selectedCharacter));
 });
 
 // ── Input ─────────────────────────────────────────────────────────────────────
@@ -99,7 +100,8 @@ joystickZone.addEventListener('touchend', () => {
 
 jumpBtn.addEventListener('touchstart', (e) => { input.jump = true; e.preventDefault(); }, { passive: false });
 
-async function startGame(name, selectedColor) {
+async function startGame(name, selectedCharacter) {
+  const selectedColor = charColor(selectedCharacter);
   hud.show();
 
   // Unlock AudioContext on first user gesture and preload sounds
@@ -117,11 +119,11 @@ async function startGame(name, selectedColor) {
 
   // Connect to server
   socket = new SocketClient(SERVER_URL);
-  setupSocketHandlers(name, selectedColor);
+  setupSocketHandlers(name, selectedCharacter);
 
   try {
     await socket.connect();
-    socket.send({ type: MSG.C_JOIN, name, color: selectedColor });
+    socket.send({ type: MSG.C_JOIN, name, character: selectedCharacter });
   } catch (err) {
     hud.setPhase('Connection failed. Is the server running?');
     return;
@@ -131,7 +133,7 @@ async function startGame(name, selectedColor) {
 }
 
 // ── Socket handlers ───────────────────────────────────────────────────────────
-function setupSocketHandlers(name, selectedColor) {
+function setupSocketHandlers(name, characterId) {
   socket.on(MSG.S_JOINED, (data) => {
     myId = data.playerId;
     floor.build(data.tiles);
@@ -139,8 +141,8 @@ function setupSocketHandlers(name, selectedColor) {
     gamePhase = data.phase;
     updatePhaseUI(data.phase);
 
-    // Create local player
-    localPlayer = new LocalPlayer(scene, selectedColor, name);
+    // Create local player with chosen character model
+    localPlayer = new LocalPlayer(scene, characterId, name);
   });
 
   socket.on(MSG.S_WAITING, (data) => {
@@ -178,7 +180,7 @@ function setupSocketHandlers(name, selectedColor) {
       activeIds.add(p.id);
 
       if (!remotePlayers.has(p.id)) {
-        const rp = new RemotePlayer(scene, p.id, p.name, p.color);
+        const rp = new RemotePlayer(scene, p.id, p.name, p.character);
         remotePlayers.set(p.id, rp);
       }
       const rp = remotePlayers.get(p.id);

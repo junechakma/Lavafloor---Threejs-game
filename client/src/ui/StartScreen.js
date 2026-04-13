@@ -1,25 +1,22 @@
-// StartScreen.js — name input + color picker
+// StartScreen.js — name input + character picker
 
-const COLORS = [
-  '#E24B4A', '#378ADD', '#639922', '#7F77DD',
-  '#D4537E', '#1D9E75', '#EF9F27', '#E8E4DC',
-];
+import { CHARACTERS } from '../game/CharacterMeta.js';
 
 export class StartScreen {
   /**
-   * @param {(name: string, color: string) => void} onPlay
+   * @param {(name: string, character: string) => void} onPlay
    */
   constructor(onPlay) {
-    this.el         = document.getElementById('start-screen');
-    this.nameInput  = document.getElementById('name-input');
-    this.colorRow   = document.getElementById('color-row');
-    this.playBtn    = document.getElementById('play-btn');
-    this.selectedColor = COLORS[0];
+    this.el               = document.getElementById('start-screen');
+    this.nameInput        = document.getElementById('name-input');
+    this.charGrid         = document.getElementById('char-grid');
+    this.playBtn          = document.getElementById('play-btn');
+    this.selectedCharacter = CHARACTERS[0].id; // 'dragon' by default
 
-    this._buildColorPicker();
+    this._buildCharacterPicker();
 
     // Pre-fill name from portal URL param
-    const urlParams = new URLSearchParams(window.location.search);
+    const urlParams  = new URLSearchParams(window.location.search);
     const portalName = urlParams.get('username');
     if (portalName) this.nameInput.value = portalName;
 
@@ -34,24 +31,35 @@ export class StartScreen {
     }
   }
 
-  _buildColorPicker() {
-    COLORS.forEach((c) => {
+  _buildCharacterPicker() {
+    CHARACTERS.forEach((char) => {
       const btn = document.createElement('button');
-      btn.className = 'color-btn' + (c === this.selectedColor ? ' selected' : '');
-      btn.style.background = c;
+      btn.className = 'char-btn' + (char.id === this.selectedCharacter ? ' selected' : '');
+      btn.dataset.id = char.id;
+      btn.style.setProperty('--char-color', char.color);
+
+      const emojiEl = document.createElement('span');
+      emojiEl.className = 'char-emoji';
+      emojiEl.textContent = char.emoji;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'char-name';
+      nameEl.textContent = char.label;
+
+      btn.append(emojiEl, nameEl);
       btn.onclick = () => {
-        document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('selected'));
+        document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
-        this.selectedColor = c;
+        this.selectedCharacter = char.id;
       };
-      this.colorRow.appendChild(btn);
+      this.charGrid.appendChild(btn);
     });
   }
 
   _submit(onPlay) {
     const name = this.nameInput.value.trim() || 'Player';
     this.hide();
-    onPlay(name, this.selectedColor);
+    onPlay(name, this.selectedCharacter);
   }
 
   hide() { this.el.style.display = 'none'; }

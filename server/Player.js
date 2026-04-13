@@ -2,14 +2,14 @@
 
 export class ServerPlayer {
   /**
-   * @param {string} id     uuid
-   * @param {string} name   display name
-   * @param {string} color  hex string
+   * @param {string} id         uuid
+   * @param {string} name       display name
+   * @param {string} character  character id, e.g. 'dragon' | 'rabbit' | 'panda' …
    */
-  constructor(id, name, color) {
-    this.id    = id;
-    this.name  = name;
-    this.color = color;
+  constructor(id, name, character) {
+    this.id        = id;
+    this.name      = name;
+    this.character = character;
 
     // World position (sent by client, trusted for display only)
     this.x = 0;

@@ -20,7 +20,7 @@ export class RoomManager {
       try { msg = JSON.parse(raw); } catch { return; }
 
       if (msg.type === MSG.C_JOIN) {
-        this._joinRoom(ws, msg.name || 'Player', msg.color || '#E8E4DC');
+        this._joinRoom(ws, msg.name || 'Player', msg.character || 'dragon');
       } else {
         // Forward any other message to the player's room
         const meta = this.wsMap.get(ws);
@@ -47,7 +47,7 @@ export class RoomManager {
     this.wsMap.delete(ws);
   }
 
-  _joinRoom(ws, name, color) {
+  _joinRoom(ws, name, character) {
     // Find an open room or create one
     let room = null;
     for (const r of this.rooms.values()) {
@@ -64,7 +64,7 @@ export class RoomManager {
       console.log(`[rooms] created room ${roomId}`);
     }
 
-    const playerId = room.addPlayer(ws, name, color);
+    const playerId = room.addPlayer(ws, name, character);
     this.wsMap.set(ws, { roomId: room.id, playerId });
   }
 
